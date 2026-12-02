@@ -1,0 +1,4 @@
+pipecat-ai[webrtc,silero,whisper,piper,runner]==1.17.0
+pipecat-ai-small-webrtc-prebuilt==2.5.0
+openai>=3.62
+python-dotenv
