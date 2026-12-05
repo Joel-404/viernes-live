@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "viernes-live"
+version = "0.2.0"
+description = "Asistente de voz en tiempo real, 100% local, con palabra de activacion y vision (Pipecat + Whisper + Ollama + Piper)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Joel Mina Orejuela" }]
+keywords = ["voice-assistant", "pipecat", "ollama", "whisper", "webrtc", "local-llm"]
+dependencies = [
+    "pipecat-ai[webrtc,silero,whisper,piper,runner]==1.17.0",
+    "pipecat-ai-small-webrtc-prebuilt==2.5.0",
+    "openai>=3.62",
+    "python-dotenv",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
+
+[project.scripts]
+viernes = "viernes.__main__:run"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/viernes"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["viernes"]

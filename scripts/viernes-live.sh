@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Arranca Ollama si no esta corriendo y luego Viernes Live.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 if ! curl -s http://localhost:11434/api/tags >/dev/null; then
   echo "Iniciando Ollama..."
@@ -14,4 +14,4 @@ fi
 
 . .venv/bin/activate
 echo "Abre en Chrome (Windows):  http://localhost:7860"
-python bot.py
+python -m viernes
