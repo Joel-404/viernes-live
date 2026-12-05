@@ -80,13 +80,14 @@ Todo se midió en un i5-12500H con una RTX 3050 de 4 GB, usando los scripts de [
 | **Modelo precalentado** | Ollama descarga el modelo tras 5 min sin uso, y recargarlo tarda 15-20 s. Una tarea lo mantiene cargado. |
 | **Audio por navegador (WebRTC)** | Chrome hace la cancelación de eco. Sin ella, Viernes se oía a sí misma y se interrumpía. |
 | **Visión a 1 fps y solo cuando se pide** | Mandar imágenes en cada turno multiplica tokens y latencia. Además se borran las imágenes viejas del historial. |
+| **El último fotograma vale mientras se comparta** | Chrome solo manda fotogramas de la pantalla cuando algo cambia. La v2 los vencía a los 15 s y por eso Viernes "no veía" una pantalla quieta. La v3 los borra solo cuando el navegador avisa que se dejó de compartir. |
 
 ## Instalación (Ubuntu / WSL2)
 
 Requisitos: [Ollama](https://ollama.com) con el modelo descargado (`ollama pull qwen3.5:2b`).
 
 ```bash
-git clone https://github.com/<tu-usuario>/viernes-live.git
+git clone https://github.com/Joel-404/viernes-live.git
 cd viernes-live
 ./scripts/instalar.sh          # crea .venv con uv e instala el paquete
 ./scripts/viernes-live.sh      # arranca Ollama si hace falta y luego a Viernes
@@ -128,6 +129,7 @@ GitHub Actions ejecuta lint y tests en cada push.
   Después ejecuta `wsl --shutdown`.
 - **No reacciona a "Viernes":** revisa el log. Si Whisper transcribe otra cosa, agrégala a `WAKE_WORDS`.
 - **Responde lento:** mira `nvidia-smi` mientras responde. Si la VRAM está llena, usa un modelo más pequeño.
+- **No ve la pantalla:** busca `Vision` en `logs/viernes.log`. Debe aparecer `la pantalla activa` y `primer fotograma de la pantalla`. Para probar la visión sin navegador: `python tools/prueba_vision.py` con Viernes corriendo.
 
 ## Stack
 

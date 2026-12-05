@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "viernes-live"
-version = "0.2.0"
+version = "0.3.0"
 description = "Asistente de voz en tiempo real, 100% local, con palabra de activacion y vision (Pipecat + Whisper + Ollama + Piper)"
 readme = "README.md"
 requires-python = ">=3.12"

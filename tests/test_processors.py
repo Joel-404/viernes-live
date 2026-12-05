@@ -8,7 +8,7 @@ from PIL import Image  # noqa: E402
 from pipecat.frames.frames import InputImageRawFrame  # noqa: E402
 from pipecat.processors.aggregators.llm_context import LLMContext  # noqa: E402
 
-from viernes.vision.processors import FRESH_SECONDS, VisionCache, VisionInjector  # noqa: E402
+from viernes.vision.processors import VisionCache, VisionInjector  # noqa: E402
 
 
 class FakeClock:
@@ -25,22 +25,36 @@ def frame(source):
     return f
 
 
-def remember(cache, source):
-    cache._latest[source] = (frame(source), cache._clock())
-
-
-def test_cache_expires_old_frames():
+def test_static_screen_frame_stays_valid():
+    # Chrome no manda fotogramas si la pantalla no cambia: el ultimo sigue valiendo
     clock = FakeClock()
     cache = VisionCache(clock=clock)
-    remember(cache, "camera")
-    assert cache.get("camera") is not None
-    clock.now += FRESH_SECONDS + 1
-    assert cache.get("camera") is None
+    cache.remember(frame("screenVideo"))
+    clock.now += 600
+    assert cache.get("screenVideo") is not None
+    assert cache.age("screenVideo") == 600
+
+
+async def test_stop_sharing_forgets_the_screen():
+    cache = VisionCache(clock=FakeClock())
+    await cache.on_track_status(None, 2, True)
+    cache.remember(frame("screenVideo"))
+    await cache.on_track_status(None, 2, False)
+    assert cache.get("screenVideo") is None
+    assert cache.is_active("screenVideo") is False
+
+
+async def test_track_status_maps_receiver_index_to_source():
+    cache = VisionCache(clock=FakeClock())
+    await cache.on_track_status(None, 1, True)
+    await cache.on_track_status(None, 0, False)  # microfono: se ignora
+    assert cache.is_active("camera") is True
+    assert cache.is_active("screenVideo") is None
 
 
 async def test_injector_attaches_screen_and_strips_old_images():
     cache = VisionCache(clock=FakeClock())
-    remember(cache, "screenVideo")
+    cache.remember(frame("screenVideo"))
     ctx = LLMContext(
         messages=[
             {"role": "system", "content": "sys"},
@@ -56,10 +70,18 @@ async def test_injector_attaches_screen_and_strips_old_images():
 
 async def test_injector_falls_back_to_camera_when_no_screen():
     cache = VisionCache(clock=FakeClock())
-    remember(cache, "camera")
+    cache.remember(frame("camera"))
     ctx = LLMContext(messages=[{"role": "user", "content": "¿Qué ves?"}])
     await VisionInjector(cache)._inject(ctx)
     assert "su camara" in ctx.get_messages()[0]["content"][0]["text"]
+
+
+async def test_injector_explains_shared_screen_without_frames():
+    cache = VisionCache(clock=FakeClock())
+    await cache.on_track_status(None, 2, True)
+    ctx = LLMContext(messages=[{"role": "user", "content": "¿Qué hay en mi pantalla?"}])
+    await VisionInjector(cache)._inject(ctx)
+    assert "esta compartida pero aun no llega" in ctx.get_messages()[0]["content"]
 
 
 async def test_injector_leaves_non_visual_questions_alone():

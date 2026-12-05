@@ -20,9 +20,10 @@ from viernes.vision.processors import VisionCache, VisionInjector
 GREETING = "Sistemas en línea. Di Viernes cuando me necesites, si es que me necesitas."
 
 
-def build_pipeline(transport: BaseTransport, settings: Settings) -> Pipeline:
+def build_pipeline(
+    transport: BaseTransport, settings: Settings, vision_cache: VisionCache
+) -> Pipeline:
     aggregators = create_context_aggregators(settings)
-    vision_cache = VisionCache()
     return Pipeline(
         [
             transport.input(),
@@ -40,8 +41,9 @@ def build_pipeline(transport: BaseTransport, settings: Settings) -> Pipeline:
 
 async def run_session(transport: BaseTransport, settings: Settings) -> None:
     """Corre una conversacion completa con un cliente conectado."""
+    vision_cache = VisionCache()
     worker = PipelineWorker(
-        build_pipeline(transport, settings),
+        build_pipeline(transport, settings, vision_cache),
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
         idle_timeout_secs=None,  # escucha indefinidamente
     )
@@ -49,6 +51,9 @@ async def run_session(transport: BaseTransport, settings: Settings) -> None:
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info("Cliente conectado")
+        # El navegador avisa cuando enciende/apaga la camara o la pantalla compartida
+        if hasattr(client, "add_event_handler"):
+            client.add_event_handler("track-status", vision_cache.on_track_status)
         await worker.queue_frames([TTSSpeakFrame(GREETING)])
 
     @transport.event_handler("on_client_disconnected")

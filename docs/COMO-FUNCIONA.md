@@ -65,13 +65,13 @@ La regla es que las dependencias apuntan hacia adentro. La lógica pura no sabe 
 Ejemplo: MJ dice *"Viernes, ¿qué ves en mi pantalla?"*.
 
 1. **Chrome captura el audio** y le aplica cancelación de eco, para que no se cuele lo que sale por los parlantes. Lo envía por **WebRTC** al servidor que corre en WSL2 (puerto 7860).
-2. **`VisionCache`** recibe también 1 fotograma por segundo de la pantalla compartida y de la cámara. Guarda el último de cada fuente y no deja pasar el video al resto del pipeline.
+2. **`VisionCache`** recibe también hasta 1 fotograma por segundo de la pantalla compartida y de la cámara. Guarda el último de cada fuente y no deja pasar el video al resto del pipeline. Ese fotograma vale mientras la fuente siga activa, aunque sea de hace minutos: Chrome solo manda fotogramas nuevos cuando la pantalla cambia. Se borra cuando el navegador avisa (mensaje `trackStatus`) que se dejó de compartir.
 3. **Silero VAD** detecta que hay voz humana. Para eso exige confianza de 0,7 y 0,2 s de voz seguida.
 4. **Whisper** (en CPU, int8) transcribe el audio. Las opciones `hotwords="Viernes"` y `no_speech_prob=0.6` reducen errores.
 5. **`WakePhraseUserTurnStartStrategy`** revisa si el texto contiene una palabra de activación (`viernes`, `vienes`, `bien es`). Si no la contiene, lo ignora. Si la contiene, Viernes queda "despierta" 20 s, y ese contador se reinicia con cada intercambio.
 6. **Smart Turn v3** analiza la entonación para decidir si MJ terminó la frase o solo hizo una pausa. Si duda, espera como máximo 1 s.
 7. **El agregador de usuario** añade el mensaje al contexto de la conversación.
-8. **`VisionInjector`** ve que la frase dice "pantalla". Quita las imágenes viejas del historial, toma el último fotograma de la pantalla, lo convierte a JPEG de máximo 1024 px y lo adjunta al mensaje.
+8. **`VisionInjector`** ve que la frase dice "pantalla". Quita las imágenes viejas del historial, toma el último fotograma de la pantalla, lo convierte a JPEG (máximo 1280 px para la pantalla, para que el texto sea legible; 768 px para la cámara) y lo adjunta al mensaje.
 9. **Ollama (`qwen3.5`, en GPU)** genera la respuesta en streaming, con el *thinking* apagado y un máximo de 150 tokens.
 10. **Piper** convierte cada frase a audio apenas llega, sin esperar a que el LLM termine.
 11. **WebRTC** devuelve el audio a Chrome y suena por los parlantes.
@@ -263,6 +263,15 @@ grep -E "Activada|Vision|Error" logs/viernes.log     # qué pasó en la última 
 - **Solución:** `run()` expone `bot` en `sys.modules["__main__"]` antes de llamar a `main()`. Se verificó que el runner resuelve `viernes.app.bot` tanto con `python -m viernes` como con el comando.
 - **Lección:** al empaquetar código que usa un framework con descubrimiento automático, hay que leer cómo descubre las cosas.
 
+### 6.11 Viernes decía que no veía la pantalla compartida (corregido en v3)
+
+- **Síntoma:** MJ compartía la pantalla, preguntaba "¿qué ves?" y Viernes respondía que pulsara el botón de compartir pantalla.
+- **Causa:** `VisionCache` daba por vencido cualquier fotograma de más de 15 s. Pero Chrome solo envía fotogramas de la pantalla compartida cuando algo cambia en ella: con un editor o un documento quieto pueden pasar minutos sin uno nuevo. Al preguntar, el único fotograma disponible "estaba vencido" y Viernes actuaba como si no hubiera pantalla. El transporte de Pipecat funcionaba bien; el error era de esta lógica.
+- **Cómo se confirmó:** `tools/prueba_vision.py` se conecta como Chrome, comparte una pantalla que manda 3 fotogramas y luego se queda quieta, espera 25 s y pregunta por texto. Contra la v2, Viernes pide compartir la pantalla. Contra la v3, describe el contenido real (el total de ventas de una hoja de Excel de prueba, que no aparece en ningún ejemplo del prompt).
+- **Solución:** el fotograma vale mientras la fuente esté activa, sin límite de tiempo. `VisionCache` escucha el evento `track-status` de la conexión WebRTC (receptor 1 = cámara, 2 = pantalla) y borra la imagen cuando se deja de compartir. Si la pantalla está compartida pero todavía no llegó ningún fotograma, Viernes pide mover el mouse en vez de pedir que se comparta.
+- **Extra:** la detección de intención ahora busca palabras completas (antes "ves" se activaba con "jueves" y "esto" con "presupuesto"), y la pantalla se envía a 1280 px para leer texto pequeño.
+- **Lección:** una regla de "vencimiento" supone que la fuente produce datos a ritmo constante. Antes de ponerla, hay que comprobar cómo emite datos la fuente real.
+
 ### Problema abierto
 
 - En el log aparece a veces `TTS context ... completed with no audio` en PiperTTSService. No es fatal: la frase siguiente se sintetiza bien. Todavía no se ha investigado la causa.
@@ -275,7 +284,7 @@ grep -E "Activada|Vision|Error" logs/viernes.log     # qué pasó en la última 
 - **Sin memoria entre sesiones:** el contexto se pierde al desconectar. Una mejora es guardar un resumen por sesión.
 - **Sin herramientas:** no puede abrir programas ni buscar en la web, cosa que OpenJarvis sí hacía.
 - **Dependiente de Chrome:** es el que da la cancelación de eco. Un cliente de escritorio necesitaría AEC propio.
-- **Tests de integración:** los tests cubren configuración y visión. Falta una prueba del pipeline completo con audio grabado.
+- **Tests de integración:** los tests cubren configuración y visión, y `tools/prueba_vision.py` prueba la visión de punta a punta por WebRTC. Falta una prueba del pipeline completo con audio grabado.
 
 ---
 
@@ -306,7 +315,7 @@ Separación por capas, inyección de configuración (un `Settings` inmutable en 
 Testeé la configuración (valores por defecto, validación, inmutabilidad), la lógica de visión (detección de intención, limpieza del historial, armado del mensaje), la conversión de imágenes y los procesadores de visión con un reloj falso. No hay test de extremo a extremo con audio; sería el siguiente paso.
 
 **9. ¿Por qué inyectas un reloj en `VisionCache`?**
-Porque decide si un fotograma está viejo comparando con la hora actual. Con `time.time` fijo, el test de expiración tendría que esperar 15 s de verdad. Con un reloj falso adelanto el tiempo a mano y el test es instantáneo y determinista.
+Porque registra cuándo llegó cada fotograma. Con un reloj falso adelanto el tiempo a mano, por ejemplo 10 minutos, y compruebo en un test instantáneo que una pantalla quieta sigue siendo válida. Ese test es justamente el que habría atrapado el bug de la v2 (sección 6.11).
 
 **10. ¿Cómo evitas que el contexto del LLM crezca sin control con imágenes?**
 Antes de cada llamada, `strip_old_images` convierte los mensajes multimodales anteriores a solo texto. Únicamente el mensaje actual lleva imagen.

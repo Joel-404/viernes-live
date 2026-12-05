@@ -5,6 +5,7 @@ No depende de Pipecat ni de PIL, asi que se prueba con tests unitarios simples.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any, Literal
 
@@ -39,6 +40,13 @@ SCREEN_WORDS = (
     "esta ventana",
     "esto",
     "aqui",
+    "ves",
+    "puedes ver",
+    "observa",
+    "revisa",
+    "analiza",
+    "tengo abierto",
+    "estoy haciendo",
 )
 
 Message = dict[str, Any]
@@ -68,11 +76,16 @@ def pick_source(text: str) -> Source | None:
     ("como me veo") que las de pantalla ("esto", "aqui").
     """
     t = normalize(text)
-    if any(w in t for w in CAMERA_WORDS):
+    if _has_any(t, CAMERA_WORDS):
         return CAMERA
-    if any(w in t for w in SCREEN_WORDS):
+    if _has_any(t, SCREEN_WORDS):
         return SCREEN
     return None
+
+
+def _has_any(text: str, words: tuple[str, ...]) -> bool:
+    """Busca palabras completas: 'ves' no cuenta en 'jueves', ni 'esto' en 'presupuesto'."""
+    return any(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
 
 
 def strip_old_images(messages: list[Message]) -> tuple[list[Message], int | None]:
@@ -97,9 +110,20 @@ def describe(source: Source, possessive: bool = False) -> str:
     return "su camara" if possessive else "la camara"
 
 
-def build_user_content(text: str, source: Source, image_url: str | None) -> str | list[Message]:
-    """Contenido del mensaje del usuario con la imagen adjunta, o con un aviso si no hay imagen."""
+def build_user_content(
+    text: str, source: Source, image_url: str | None, active: bool | None = None
+) -> str | list[Message]:
+    """Contenido del mensaje del usuario con la imagen adjunta, o con un aviso si no hay imagen.
+
+    active: lo que dijo el navegador de la fuente (True encendida, False apagada, None no se sabe).
+    """
     if image_url is None:
+        if active:
+            # compartida pero sin fotograma: Chrome no manda nada hasta que algo cambia
+            return (
+                f"{text}\n[Sistema: {describe(source)} esta compartida pero aun no llega "
+                f"ninguna imagen. Pidele a MJ que mueva el mouse o cambie de ventana y repita.]"
+            )
         button = "compartir pantalla" if source == SCREEN else "camara"
         return (
             f"{text}\n[Sistema: no recibes imagen de {describe(source)}. "

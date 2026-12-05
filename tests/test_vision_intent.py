@@ -24,6 +24,10 @@ def test_normalize_removes_accents_and_case():
         ("¿Qué ves?", SCREEN),
         ("Viernes, ¿qué hora es?", None),
         ("Recomiéndame una película", None),
+        ("Viernes, ¿qué tengo abierto?", SCREEN),
+        ("Nos vemos el jueves", None),  # 'ves' dentro de 'jueves' no cuenta
+        ("Revisa el presupuesto", SCREEN),  # por 'revisa', no por 'esto' en 'presupuesto'
+        ("Hablame del presupuesto", None),
     ],
 )
 def test_pick_source(text, expected):
